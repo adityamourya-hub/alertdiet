@@ -35,30 +35,68 @@ It only reads data and never edits your rules.
 
 Every report also tries its fixes on the newest 30% of your history, so you can see whether they hold up. Check with the team that owns a rule before you change it, since alertdiet can't see which alerts someone acted on.
 
+## Common setups
+
+**Thanos, Mimir or a server behind a login**
+
+```bash
+export PROMETHEUS_TOKEN=...
+alertdiet report -url https://mimir.example.com/prometheus -header "X-Scope-OrgID: my-team"
+```
+
+**One team's alerts, as Markdown for an issue or wiki**
+
+```bash
+alertdiet report -url http://localhost:9090 -match 'team="payments"' -format markdown > report.md
+```
+
+**A weekly check in CI** that fails when more than 40% of alerts are removable
+
+```bash
+alertdiet report -url "$PROMETHEUS_URL" -fail-above 40
+```
+
+**No direct access to Prometheus:** ask someone to save these two API responses.
+
+```bash
+curl -G http://localhost:9090/api/v1/query_range \
+  --data-urlencode 'query=ALERTS{alertstate="firing"}' \
+  -d start=2026-12-10T00:00:00Z -d end=2026-12-16T00:00:00Z -d step=60 > history.json
+curl http://localhost:9090/api/v1/rules > rules.json
+
+alertdiet report -file history.json -rules rules.json
+```
+
+**Docker**
+
+```bash
+docker build -t alertdiet https://github.com/adityamourya-hub/alertdiet.git
+docker run --rm alertdiet demo
+```
+
 ## Options
 
 | Option | What it does |
 |---|---|
 | `-days 14` | How much history to read (default 30) |
-| `-file history.json` | Read a saved `query_range` response for `ALERTS{alertstate="firing"}` |
+| `-format markdown` | `text`, `markdown` or `json` |
+| `-match 'team="web"'` | Only alerts with these labels |
+| `-ignore Watchdog,Info` | Leave these alerts out |
 | `-scope node,service` | Labels that show two alerts are about the same thing |
-| `-step 30s` | How often to sample (default 1 minute) |
+| `-short 5m` | How quickly an alert must clear to count as a blip (default 10m) |
+| `-flap 30m` | How soon an alert must return to count as flapping (default 15m) |
+| `-min-firings 20` | Skip rules with fewer firings (default 10) |
+| `-step 30s` | How often to sample (default 1m) |
 | `-top 20` | How many rules to show |
-| `-json` | Output for scripts |
+| `-fail-above 40` | Exit with code 2 above this percent of removable alerts |
 
-Set `PROMETHEUS_TOKEN` if your server needs a bearer token.
+Run `alertdiet report -h` for the full list. Exit codes are 0 for success, 1 for an error and 2 when `-fail-above` is exceeded.
 
 ## Contributing
 
-This is an early version, tested on simulated alerts so far. If you run it on real ones, [open an issue](https://github.com/adityamourya-hub/alertdiet/issues/new) and say what it got right or wrong.
+This is an early version, tested on simulated alerts so far. If you run it on real ones, [open an issue](https://github.com/adityamourya-hub/alertdiet/issues/new/choose) and say what it got right or wrong.
 
-To work on the code:
-
-```bash
-git clone https://github.com/adityamourya-hub/alertdiet
-cd alertdiet
-go test ./...
-```
+Want to work on the code? [CONTRIBUTING.md](CONTRIBUTING.md) covers the setup, where things are, and how to add a new kind of fix. The project has no outside libraries.
 
 ## Developer
 

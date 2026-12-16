@@ -52,6 +52,9 @@ func TestFetchJoinsChunks(t *testing.T) {
 		if r.Header.Get("Authorization") != "Bearer tok" {
 			t.Errorf("token missing")
 		}
+		if q := r.FormValue("query"); q != `ALERTS{alertstate="firing",team="web"}` {
+			t.Errorf("query %s", q)
+		}
 		var ts []int64
 		for x := a; x <= b; x += 60 {
 			if x >= 599400 && x <= 600600 {
@@ -62,7 +65,8 @@ func TestFetchJoinsChunks(t *testing.T) {
 	}))
 	defer srv.Close()
 	w := Window{Start: 0, End: 900000, Step: 60}
-	got, err := Fetch(srv.Client(), srv.URL+"/", "tok", w)
+	c := &Client{HTTP: srv.Client(), Base: srv.URL + "/", Header: http.Header{"Authorization": {"Bearer tok"}}}
+	got, err := c.Fetch(`team="web"`, w)
 	if err != nil {
 		t.Fatal(err)
 	}

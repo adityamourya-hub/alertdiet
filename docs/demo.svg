@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 562" role="img" aria-label="Terminal showing the alertdiet demo report"><rect width="980" height="562" rx="10" fill="#0d1117"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 662" role="img" aria-label="Terminal showing the alertdiet demo report"><rect width="980" height="662" rx="10" fill="#0d1117"/>
 <circle cx="24" cy="20" r="6" fill="#ff5f57"/>
 <circle cx="44" cy="20" r="6" fill="#febc2e"/>
 <circle cx="64" cy="20" r="6" fill="#28c840"/>
@@ -8,19 +8,24 @@
 <text x="22" y="136" fill="#e6edf3" xml:space="preserve">1437 alerts in 30 days, from 7 rules, look like 989 separate incidents</text>
 <text x="22" y="156" fill="#e6edf3" xml:space="preserve">The fixes below would remove 1236 of them (86%)</text>
 <text x="22" y="196" fill="#ffa657" xml:space="preserve">1. HighCPU: 898 alerts, 800 removable</text>
-<text x="22" y="216" fill="#ff9b93" xml:space="preserve">   Problem: 94% of firings cleared by themselves within 10 minutes</text>
-<text x="22" y="236" fill="#e6edf3" xml:space="preserve">   Fix:     in the Prometheus rule, add 5m to the current `for:` value</text>
-<text x="22" y="256" fill="#9da7b3" xml:space="preserve">   Cost:    the other 98 alerts would arrive 5m later</text>
-<text x="22" y="296" fill="#ffa657" xml:space="preserve">2. PodNotReady: 270 alerts, 270 removable</text>
-<text x="22" y="316" fill="#ff9b93" xml:space="preserve">   Problem: 100% of firings happened while NodeDown was firing on the same node</text>
-<text x="22" y="336" fill="#e6edf3" xml:space="preserve">   Fix:     in Alertmanager, add an inhibit rule:</text>
-<text x="22" y="356" fill="#e6edf3" xml:space="preserve">           inhibit_rules:</text>
-<text x="22" y="376" fill="#e6edf3" xml:space="preserve">             - source_matchers: [&#x27;alertname=&quot;NodeDown&quot;&#x27;]</text>
-<text x="22" y="396" fill="#e6edf3" xml:space="preserve">               target_matchers: [&#x27;alertname=&quot;PodNotReady&quot;&#x27;]</text>
-<text x="22" y="416" fill="#e6edf3" xml:space="preserve">               equal: [&#x27;node&#x27;]</text>
-<text x="22" y="436" fill="#9da7b3" xml:space="preserve">   Cost:    you would not be told about a separate PodNotReady problem while NodeDown is firing there</text>
-<text x="22" y="476" fill="#ffa657" xml:space="preserve">3. QueueBacklog: 181 alerts, 166 removable</text>
-<text x="22" y="496" fill="#ff9b93" xml:space="preserve">   Problem: 92% of firings were the same alert coming back soon after clearing</text>
-<text x="22" y="516" fill="#e6edf3" xml:space="preserve">   Fix:     in the Prometheus rule, set `keep_firing_for: 10m`</text>
-<text x="22" y="536" fill="#9da7b3" xml:space="preserve">   Cost:    alerts would show as resolved 10m later</text>
+<text x="22" y="216" fill="#9da7b3" xml:space="preserve">   Where:   rules/nodes.yml (group nodes)</text>
+<text x="22" y="236" fill="#ff9b93" xml:space="preserve">   Problem: 94% of firings cleared by themselves within 10m</text>
+<text x="22" y="256" fill="#e6edf3" xml:space="preserve">   Fix:     in the Prometheus rule, change `for:` from 5m to 10m</text>
+<text x="22" y="276" fill="#79c0ff" xml:space="preserve">              for: 10m</text>
+<text x="22" y="296" fill="#9da7b3" xml:space="preserve">   Cost:    the other 98 alerts would arrive 5m later</text>
+<text x="22" y="336" fill="#ffa657" xml:space="preserve">2. PodNotReady: 270 alerts, 270 removable</text>
+<text x="22" y="356" fill="#9da7b3" xml:space="preserve">   Where:   rules/pods.yml (group pods)</text>
+<text x="22" y="376" fill="#ff9b93" xml:space="preserve">   Problem: 100% of firings happened while NodeDown was firing on the same node</text>
+<text x="22" y="396" fill="#e6edf3" xml:space="preserve">   Fix:     in Alertmanager, add an inhibit rule</text>
+<text x="22" y="416" fill="#79c0ff" xml:space="preserve">              inhibit_rules:</text>
+<text x="22" y="436" fill="#79c0ff" xml:space="preserve">                - source_matchers: [&#x27;alertname=&quot;NodeDown&quot;&#x27;]</text>
+<text x="22" y="456" fill="#79c0ff" xml:space="preserve">                  target_matchers: [&#x27;alertname=&quot;PodNotReady&quot;&#x27;]</text>
+<text x="22" y="476" fill="#79c0ff" xml:space="preserve">                  equal: [&#x27;node&#x27;]</text>
+<text x="22" y="496" fill="#9da7b3" xml:space="preserve">   Cost:    you would not be told about a separate PodNotReady problem while NodeDown is firing there</text>
+<text x="22" y="536" fill="#ffa657" xml:space="preserve">3. QueueBacklog: 181 alerts, 166 removable</text>
+<text x="22" y="556" fill="#9da7b3" xml:space="preserve">   Where:   rules/queues.yml (group queues)</text>
+<text x="22" y="576" fill="#ff9b93" xml:space="preserve">   Problem: 92% of firings were the same alert coming back soon after clearing</text>
+<text x="22" y="596" fill="#e6edf3" xml:space="preserve">   Fix:     in the Prometheus rule, set `keep_firing_for:`</text>
+<text x="22" y="616" fill="#79c0ff" xml:space="preserve">              keep_firing_for: 10m</text>
+<text x="22" y="636" fill="#9da7b3" xml:space="preserve">   Cost:    alerts would show as resolved 10m later</text>
 </g></svg>

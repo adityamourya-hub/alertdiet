@@ -67,33 +67,49 @@ func Read(r io.Reader) (*Response, error) {
 	return &resp, nil
 }
 
-// Fetch queries Prometheus in chunks small enough for its point limit.
-func Fetch(c *http.Client, base, token string, w Window) (*Response, error) {
+// Client reads from a Prometheus-compatible API.
+type Client struct {
+	HTTP   *http.Client
+	Base   string
+	Header http.Header
+}
+
+func (c *Client) get(path string, q url.Values) (*http.Response, error) {
+	u, err := url.Parse(strings.TrimRight(c.Base, "/") + path)
+	if err != nil {
+		return nil, err
+	}
+	u.RawQuery = q.Encode()
+	req, err := http.NewRequest(http.MethodGet, u.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+	for k, v := range c.Header {
+		req.Header[k] = v
+	}
+	return c.HTTP.Do(req)
+}
+
+// Fetch queries the alert history in chunks small enough for Prometheus's
+// point limit. match holds extra label matchers, such as team="web".
+func (c *Client) Fetch(match string, w Window) (*Response, error) {
 	if w.Step <= 0 || w.End <= w.Start {
 		return nil, errors.New("invalid time range or step")
 	}
-	u, err := url.Parse(strings.TrimRight(base, "/") + "/api/v1/query_range")
-	if err != nil {
-		return nil, err
+	query := Query
+	if match != "" {
+		query = `ALERTS{alertstate="firing",` + match + `}`
 	}
 	out := &Response{Status: "success"}
 	out.Data.ResultType = "matrix"
 	for from := w.Start; from <= w.End; from += maxPoints * w.Step {
 		to := min(from+(maxPoints-1)*w.Step, w.End)
-		u.RawQuery = url.Values{
-			"query": {Query},
+		res, err := c.get("/api/v1/query_range", url.Values{
+			"query": {query},
 			"start": {strconv.FormatInt(from, 10)},
 			"end":   {strconv.FormatInt(to, 10)},
 			"step":  {strconv.FormatInt(w.Step, 10)},
-		}.Encode()
-		req, err := http.NewRequest(http.MethodGet, u.String(), nil)
-		if err != nil {
-			return nil, err
-		}
-		if token != "" {
-			req.Header.Set("Authorization", "Bearer "+token)
-		}
-		res, err := c.Do(req)
+		})
 		if err != nil {
 			return nil, err
 		}

@@ -114,3 +114,13 @@ func Generate(seed int64, days int) (*history.Response, history.Window, map[stri
 	}
 	return resp, w, truth
 }
+
+// Rules returns the made-up current settings of the fake alert rules.
+func Rules() map[string][]history.Rule {
+	return map[string][]history.Rule{
+		"HighCPU":         {{File: "rules/nodes.yml", Group: "nodes", For: 300}},
+		"PodNotReady":     {{File: "rules/pods.yml", Group: "pods", For: 120}},
+		"QueueBacklog":    {{File: "rules/queues.yml", Group: "queues", For: 300}},
+		"CertExpiresSoon": {{File: "rules/certs.yml", Group: "certs"}},
+	}
+}

@@ -11,6 +11,7 @@ const day = 86400
 
 type Config struct {
 	Scope       []string // labels that tie alerts to the same thing
+	Ignore      []string // rules to leave out of the report
 	Short       int64    // a firing this short cleared by itself
 	JoinWindow  int64    // how close alerts must start to be one incident
 	FlapGap     int64    // firing again within this gap is flapping
@@ -52,7 +53,35 @@ type Finding struct {
 	Evidence float64 `json:"evidence_share"` // share of firings showing the problem
 	Critical bool    `json:"critical"`
 	Fix      Fix     `json:"fix"`
+	// Filled in by Locate when the current rules are known.
+	File  string `json:"file,omitempty"`
+	Group string `json:"group,omitempty"`
+	// Set is the exact new value for the rule, in seconds.
+	Set int64 `json:"set_seconds,omitempty"`
 }
+
+// Locate adds where each rule is defined and the exact value to set. A name
+// with several definitions is skipped, because the right one is unknown.
+func (r *Report) Locate(rules map[string][]history.Rule) {
+	for i := range r.Findings {
+		f := &r.Findings[i]
+		defs := rules[f.Rule]
+		if len(defs) != 1 {
+			continue
+		}
+		f.File, f.Group = defs[0].File, defs[0].Group
+		switch f.Fix.Kind {
+		case Wait:
+			f.Set = defs[0].For + f.Fix.Secs
+		case Hold:
+			// A firing gap is measured after any hold already in place.
+			f.Set = defs[0].KeepFor + f.Fix.Secs
+		}
+	}
+}
+
+// Noise is the share of alerts the fixes would remove, from 0 to 1.
+func (r Report) Noise() float64 { return ratio(r.Removed, r.Firings) }
 
 // Check reports fixes learned on older history and applied to newer history.
 type Check struct {
@@ -65,6 +94,7 @@ type Check struct {
 
 type Report struct {
 	Days      float64   `json:"days"`
+	Short     int64     `json:"short_seconds"`
 	Firings   int       `json:"firings"`
 	Rules     int       `json:"rules"`
 	Incidents int       `json:"incidents"`
@@ -75,7 +105,7 @@ type Report struct {
 
 // Run analyses the whole history.
 func Run(eps []history.Episode, w history.Window, c Config) Report {
-	r := Report{Days: w.Days(), Firings: len(eps), Rules: len(byRule(eps))}
+	r := Report{Days: w.Days(), Short: c.Short, Firings: len(eps), Rules: len(byRule(eps))}
 	_, r.Incidents = Incidents(eps, c)
 	r.Findings = find(eps, w, c)
 	r.Removed = removedBy(eps, fixes(r.Findings), c)
@@ -150,7 +180,14 @@ func Incidents(eps []history.Episode, c Config) ([]int, int) {
 func find(eps []history.Episode, w history.Window, c Config) []Finding {
 	rules := byRule(eps)
 	var out []Finding
+	ignored := map[string]bool{}
+	for _, n := range c.Ignore {
+		ignored[n] = true
+	}
 	for name, idx := range rules {
+		if ignored[name] {
+			continue
+		}
 		f := Finding{Rule: name, Firings: len(idx)}
 		long := 0
 		for _, i := range idx {
