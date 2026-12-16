@@ -7,7 +7,6 @@
 
 ![Terminal output of the alertdiet demo, listing three noisy alert rules with the problem, fix and cost of each](docs/demo.svg)
 
-*This is the built-in demo, which uses fake data.*
 
 Most noisy alerts come from a handful of rules. Everyone on call knows which ones they are, but nobody has the numbers, so they never get fixed.
 
