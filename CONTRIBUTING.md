@@ -4,7 +4,7 @@ Thanks for helping. The most useful contribution is a report from real alerts, s
 
 ## Set up
 
-You need Go 1.22 or newer. There is nothing else to install.
+You need Go 1.22 or newer. On a Mac, use the latest version. There is nothing else to install.
 
 ```bash
 git clone https://github.com/adityamourya-hub/alertdiet

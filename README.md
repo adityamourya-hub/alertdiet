@@ -13,7 +13,7 @@ alertdiet reads the alert history Prometheus already has and gives you those num
 
 ## Quick start
 
-You need [Go](https://go.dev/dl/) 1.22 or newer.
+You need [Go](https://go.dev/dl/) 1.22 or newer. On a Mac, use the latest version.
 
 ```bash
 go install github.com/adityamourya-hub/alertdiet@latest
