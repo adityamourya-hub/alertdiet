@@ -109,6 +109,9 @@ footer a{color:var(--text)}
       <label class="drop" id="dropRules"><input type="file" accept=".json,application/json" id="fileRules">
         <b>2. Current rules <span style="color:var(--muted);font-weight:400">(optional)</span></b><small>rules.json from <code>/api/v1/rules</code>. Adds the rule file and the exact new value.</small>
         <div class="name" id="nameRules">Drop a file here or click to choose</div></label>
+      <label class="drop" id="dropAcks"><input type="file" accept=".csv,text/csv" id="fileAcks">
+        <b>3. Responses <span style="color:var(--muted);font-weight:400">(optional)</span></b><small>CSV of acknowledged or snoozed alerts: <code>alert,time</code>, optional label columns such as <code>node</code>. Firings people responded to are never removed.</small>
+        <div class="name" id="nameAcks">Drop a file here or click to choose</div></label>
     </div>
     <details>
       <summary>Settings</summary>
@@ -185,7 +188,7 @@ alertdiet report -url http://localhost:9090</pre></div>
 <script src="wasm_exec.js"></script>
 <script>
 const $ = id => document.getElementById(id);
-const files = {hist: null, rules: null};
+const files = {hist: null, rules: null, acks: null};
 let result = null, view = 'text', ready = false;
 
 function setBusy(busy, label) {
@@ -203,11 +206,11 @@ load.then(r => { go.run(r.instance); ready = true; setBusy(false); })
 function pick(kind, file) {
   if (!file) return;
   files[kind] = file;
-  const id = kind === 'hist' ? 'Hist' : 'Rules';
+  const id = {hist: 'Hist', rules: 'Rules', acks: 'Acks'}[kind];
   $('name' + id).textContent = file.name + ' (' + (file.size / 1048576).toFixed(1) + ' MB)';
   $('drop' + id).classList.add('has');
 }
-[['hist','Hist'],['rules','Rules']].forEach(([k, id]) => {
+[['hist','Hist'],['rules','Rules'],['acks','Acks']].forEach(([k, id]) => {
   const d = $('drop' + id);
   $('file' + id).addEventListener('change', e => pick(k, e.target.files[0]));
   d.addEventListener('dragover', e => { e.preventDefault(); d.classList.add('over'); });
@@ -244,12 +247,14 @@ async function analyse(demo) {
     const opts = {
       history: demo ? '' : await files.hist.text(),
       rules: !demo && files.rules ? await files.rules.text() : '',
+      acks: !demo && files.acks ? await files.acks.text() : '',
       shortMin: +$('shortMin').value || 0, flapMin: +$('flapMin').value || 0,
       minFirings: +$('minFirings').value || 1, ignore: $('ignore').value, scope: $('scope').value,
     };
     await new Promise(r => setTimeout(r, 0));
     const r = alertdiet(opts);
     if (r.error) { showErr(r.error); return; }
+    if (r.warning) showErr(r.warning);
     if (demo) { r.text = 'DEMO: this is sample data\n\n' + r.text; }
     result = r; view = 'text'; show();
     $('out').style.display = 'block';

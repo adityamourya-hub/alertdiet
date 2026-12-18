@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/adityamourya-hub/alertdiet/internal/acks"
 	"github.com/adityamourya-hub/alertdiet/internal/analyze"
 	"github.com/adityamourya-hub/alertdiet/internal/history"
 	"github.com/adityamourya-hub/alertdiet/internal/render"
@@ -108,7 +109,7 @@ func run(args []string, in io.Reader, out, errOut io.Writer) error {
 	if cmd != "report" {
 		seed = fs.Int64("seed", 1, "seed for fake data")
 	}
-	var url, file, rulesFile, match *string
+	var url, file, rulesFile, match, acksFile *string
 	var step, timeout *time.Duration
 	hdr := headers{http.Header{}}
 	if cmd == "report" {
@@ -116,6 +117,7 @@ func run(args []string, in io.Reader, out, errOut io.Writer) error {
 		file = fs.String("file", "", "saved query_range response, or - for stdin")
 		rulesFile = fs.String("rules", "", "saved /api/v1/rules response, to show exact new values with -file")
 		match = fs.String("match", "", `extra label matchers for -url, such as team="web"`)
+		acksFile = fs.String("acks", "", "CSV of acknowledgements and snoozes (alert,time[,label]); firings people responded to are never removed")
 		step = fs.Duration("step", time.Minute, "sampling step for -url; shorter firings can be missed")
 		timeout = fs.Duration("timeout", 2*time.Minute, "time limit for each request")
 		fs.Var(hdr, "header", `extra request header "Name: value"; can be repeated`)
@@ -194,6 +196,15 @@ func run(args []string, in io.Reader, out, errOut io.Writer) error {
 	}
 	if len(eps) == 0 {
 		return errors.New("no firing alerts found in this history")
+	}
+	if acksFile != nil && *acksFile != "" {
+		responses, err := open(*acksFile, in, acks.Read)
+		if err != nil {
+			return err
+		}
+		if analyze.MarkActed(eps, responses, cfg.JoinWindow) == 0 {
+			fmt.Fprintln(errOut, "alertdiet: no acknowledgements matched a firing; check the alert names and times in the acks file, and that they are in the same time zone as the history")
+		}
 	}
 	rep := analyze.Run(eps, w, cfg)
 	rep.Locate(rules)

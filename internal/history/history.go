@@ -29,6 +29,9 @@ type Episode struct {
 	// Cut is true when the episode touches the edge of the history, so its
 	// real length is unknown.
 	Cut bool
+	// Acted is true when a person acknowledged or snoozed this firing. Such
+	// firings are never counted as removable.
+	Acted bool
 }
 
 // Duration is the firing time in seconds.

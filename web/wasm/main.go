@@ -9,6 +9,7 @@ import (
 	"strings"
 	"syscall/js"
 
+	"github.com/adityamourya-hub/alertdiet/internal/acks"
 	"github.com/adityamourya-hub/alertdiet/internal/analyze"
 	"github.com/adityamourya-hub/alertdiet/internal/history"
 	"github.com/adityamourya-hub/alertdiet/internal/render"
@@ -69,12 +70,22 @@ func analyse(o js.Value) (res map[string]any) {
 	if len(eps) == 0 {
 		return fail(fmt.Errorf("no firing alerts found in this history"))
 	}
+	var warning string
+	if v := o.Get("acks"); v.Type() == js.TypeString && v.String() != "" {
+		responses, err := acks.Read(strings.NewReader(v.String()))
+		if err != nil {
+			return fail(fmt.Errorf("responses file: %w", err))
+		}
+		if analyze.MarkActed(eps, responses, cfg.JoinWindow) == 0 {
+			warning = "No responses matched a firing. Check the alert names and times, and that they use the same time zone as the history."
+		}
+	}
 	rep := analyze.Run(eps, w, cfg)
 	rep.Locate(rules)
 	var text, md bytes.Buffer
 	render.Text(&text, rep, 50)
 	render.Markdown(&md, rep, 50)
-	return map[string]any{"text": text.String(), "markdown": md.String()}
+	return map[string]any{"text": text.String(), "markdown": md.String(), "warning": warning}
 }
 
 func main() {

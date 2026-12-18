@@ -35,7 +35,7 @@ It only reads data and never edits your rules.
 | only fires because something bigger broke | an Alertmanager inhibit rule, ready to paste |
 | has been on for days | fix the cause or delete the rule |
 
-Every report also tries its fixes on the newest 30% of your history, so you can see whether they hold up. Check with the team that owns a rule before you change it, since alertdiet can't see which alerts someone acted on.
+Every report also tries its fixes on the newest 30% of your history, so you can see whether they hold up. Check with the team that owns a rule before you change it. By default alertdiet can't see who acted on an alert, so give it a responses file (below) if you have one. A firing someone acknowledged or snoozed is then never removed, and a fix that would delay one is refused.
 
 ## Common setups
 
@@ -69,6 +69,18 @@ curl http://localhost:9090/api/v1/rules > rules.json
 alertdiet report -file history.json -rules rules.json
 ```
 
+**Include who responded:** export acknowledgements and snoozes from your paging tool to a CSV with an `alert` column and a `time` column (RFC 3339 or Unix seconds). Extra columns such as `node` narrow the match, and an empty cell matches any value.
+
+```csv
+alert,time,node
+HighCPU,2026-12-14T09:12:00Z,web-3
+HighCPU,2026-12-15T16:40:00Z,
+```
+
+```bash
+alertdiet report -file history.json -rules rules.json -acks responses.csv
+```
+
 **Docker**
 
 ```bash
@@ -91,6 +103,7 @@ docker run --rm alertdiet demo
 | `-step 30s` | How often to sample (default 1m) |
 | `-top 20` | How many rules to show |
 | `-fail-above 40` | Exit with code 2 above this percent of removable alerts |
+| `-acks responses.csv` | Acknowledgements and snoozes; those firings are never removed (see Include who responded) |
 
 Run `alertdiet report -h` for the full list. Exit codes are 0 for success, 1 for an error and 2 when `-fail-above` is exceeded.
 

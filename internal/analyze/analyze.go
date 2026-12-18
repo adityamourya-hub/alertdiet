@@ -4,6 +4,7 @@ package analyze
 import (
 	"sort"
 
+	"github.com/adityamourya-hub/alertdiet/internal/acks"
 	"github.com/adityamourya-hub/alertdiet/internal/history"
 )
 
@@ -51,6 +52,7 @@ type Finding struct {
 	Firings  int     `json:"firings"`
 	Removed  int     `json:"removed"`
 	Evidence float64 `json:"evidence_share"` // share of firings showing the problem
+	Acted    float64 `json:"acted_share,omitempty"`
 	Critical bool    `json:"critical"`
 	Fix      Fix     `json:"fix"`
 	// Filled in by Locate when the current rules are known.
@@ -96,6 +98,7 @@ type Report struct {
 	Days      float64   `json:"days"`
 	Short     int64     `json:"short_seconds"`
 	Firings   int       `json:"firings"`
+	Acted     int       `json:"acted_firings,omitempty"`
 	Rules     int       `json:"rules"`
 	Incidents int       `json:"incidents"`
 	Removed   int       `json:"removed"`
@@ -103,9 +106,42 @@ type Report struct {
 	Check     *Check    `json:"check,omitempty"`
 }
 
+// MarkActed flags each firing that a person responded to while it fired, or
+// within grace after it cleared. It returns how many firings were flagged.
+func MarkActed(eps []history.Episode, responses []acks.Ack, grace int64) int {
+	n := 0
+	for i := range eps {
+		e := &eps[i]
+		for _, a := range responses {
+			if a.Alert == e.Rule && a.At >= e.Start && a.At <= e.End+grace && matches(a.Labels, e.Labels) {
+				e.Acted = true
+				n++
+				break
+			}
+		}
+	}
+	return n
+}
+
+// matches checks a response's labels against a firing's. A label the firing
+// does not have is ignored, so an extra note column cannot block a match.
+func matches(want, have map[string]string) bool {
+	for k, v := range want {
+		if hv, ok := have[k]; ok && hv != v {
+			return false
+		}
+	}
+	return true
+}
+
 // Run analyses the whole history.
 func Run(eps []history.Episode, w history.Window, c Config) Report {
 	r := Report{Days: w.Days(), Short: c.Short, Firings: len(eps), Rules: len(byRule(eps))}
+	for _, e := range eps {
+		if e.Acted {
+			r.Acted++
+		}
+	}
 	_, r.Incidents = Incidents(eps, c)
 	r.Findings = find(eps, w, c)
 	r.Removed = removedBy(eps, fixes(r.Findings), c)
@@ -189,7 +225,9 @@ func find(eps []history.Episode, w history.Window, c Config) []Finding {
 			continue
 		}
 		f := Finding{Rule: name, Firings: len(idx)}
-		long := 0
+		long, acted := 0, 0
+		// open holds the firings nobody responded to; only those may be changed.
+		var open []int
 		for _, i := range idx {
 			if s := eps[i].Labels["severity"]; s == "critical" || s == "page" {
 				f.Critical = true
@@ -197,13 +235,19 @@ func find(eps []history.Episode, w history.Window, c Config) []Finding {
 			if eps[i].Duration() >= day {
 				long++
 			}
+			if eps[i].Acted {
+				acted++
+			} else {
+				open = append(open, i)
+			}
 		}
+		f.Acted = ratio(acted, len(idx))
 		if share := ratio(long, len(idx)); share >= c.ProblemRate {
 			f.Evidence, f.Fix = share, Fix{Kind: Stale, Rule: name}
 			out = append(out, f)
 			continue
 		}
-		if len(idx) < c.MinFirings {
+		if len(open) < c.MinFirings {
 			continue
 		}
 		best := 0
@@ -211,14 +255,18 @@ func find(eps []history.Episode, w history.Window, c Config) []Finding {
 			if !ok {
 				return
 			}
+			// Refuse any change that would delay or hide a firing someone responded to.
+			if countBy(eps, []Fix{fix}, c, func(e history.Episode) bool { return e.Acted }) > 0 {
+				return
+			}
 			if n := removedBy(eps, []Fix{fix}, c); n > best {
 				best, f.Removed, f.Evidence, f.Fix = n, n, evidence, fix
 			}
 		}
 		// Order matters on ties: silencing a symptom delays nothing.
-		consider(inhibit(eps, rules, name, w, c))
-		consider(hold(eps, idx, c))
-		consider(wait(eps, idx, c))
+		consider(inhibit(eps, rules, name, open, w, c))
+		consider(hold(eps, open, c))
+		consider(wait(eps, open, c))
 		if best > 0 {
 			out = append(out, f)
 		}
@@ -284,8 +332,7 @@ func covers(b, a history.Episode, c Config) bool {
 	return b.Start <= a.Start+c.JoinWindow && b.End >= a.Start
 }
 
-func inhibit(eps []history.Episode, rules map[string][]int, name string, w history.Window, c Config) (Fix, float64, bool) {
-	idx := rules[name]
+func inhibit(eps []history.Episode, rules map[string][]int, name string, idx []int, w history.Window, c Config) (Fix, float64, bool) {
 	var best Fix
 	bestShare := 0.0
 	names := make([]string, 0, len(rules))
@@ -328,8 +375,14 @@ func inhibit(eps []history.Episode, rules map[string][]int, name string, w histo
 	return best, bestShare, bestShare > 0
 }
 
-// removedBy counts firings that would not have notified anyone.
+// removedBy counts firings that would not have notified anyone, leaving out
+// firings a person responded to.
 func removedBy(eps []history.Episode, fs []Fix, c Config) int {
+	return countBy(eps, fs, c, func(e history.Episode) bool { return !e.Acted })
+}
+
+// countBy counts the firings a fix would change, among those keep accepts.
+func countBy(eps []history.Episode, fs []Fix, c Config, keep func(history.Episode) bool) int {
 	rules := byRule(eps)
 	n := 0
 	for _, f := range fs {
@@ -338,15 +391,18 @@ func removedBy(eps []history.Episode, fs []Fix, c Config) int {
 			e := eps[i]
 			switch f.Kind {
 			case Wait:
-				if !e.Cut && e.Duration() <= f.Secs {
+				if !e.Cut && e.Duration() <= f.Secs && keep(e) {
 					n++
 				}
 			case Hold:
-				if end, ok := held[e.Series]; ok && e.Start-end <= f.Secs {
+				if end, ok := held[e.Series]; ok && e.Start-end <= f.Secs && keep(e) {
 					n++
 				}
 				held[e.Series] = e.End
 			case Inhibit:
+				if !keep(e) {
+					continue
+				}
 				for _, j := range rules[f.Cause] {
 					if eps[j].Labels[f.Equal] == e.Labels[f.Equal] && e.Labels[f.Equal] != "" && covers(eps[j], e, c) {
 						n++

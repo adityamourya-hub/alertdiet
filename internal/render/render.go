@@ -81,7 +81,11 @@ func where(f analyze.Finding) string {
 }
 
 func summary(r analyze.Report) string {
-	return fmt.Sprintf("%d alerts in %.0f days, from %d rules, look like %d separate incidents", r.Firings, r.Days, r.Rules, r.Incidents)
+	s := fmt.Sprintf("%d alerts in %.0f days, from %d rules, look like %d separate incidents", r.Firings, r.Days, r.Rules, r.Incidents)
+	if r.Acted > 0 {
+		s += fmt.Sprintf("; %d were acknowledged or snoozed by someone and are never counted as removable", r.Acted)
+	}
+	return s
 }
 
 func checked(r analyze.Report) string {
@@ -116,6 +120,9 @@ func Text(w io.Writer, r analyze.Report, top int) {
 		fmt.Fprintf(w, "\n%d. %s: %d alerts, %d removable\n", i+1, f.Rule, f.Firings, f.Removed)
 		if s := where(f); s != "" {
 			fmt.Fprintln(w, "   Where:   "+s)
+		}
+		if f.Acted > 0 {
+			fmt.Fprintf(w, "   Kept:    %s of its firings were acknowledged or snoozed, so the fix leaves those alone\n", pct(f.Acted))
 		}
 		fmt.Fprintf(w, "   Problem: %s\n   Fix:     %s\n", a.problem, a.change)
 		if a.yaml != "" {
@@ -152,6 +159,9 @@ func Markdown(w io.Writer, r analyze.Report, top int) {
 		}
 		if s := where(f); s != "" {
 			fmt.Fprintf(w, "- **Where:** `%s`\n", s)
+		}
+		if f.Acted > 0 {
+			fmt.Fprintf(w, "- **Kept:** %s of its firings were acknowledged or snoozed, so the fix leaves those alone\n", pct(f.Acted))
 		}
 		fmt.Fprintf(w, "- **Problem:** %s\n- **Fix:** %s\n", a.problem, a.change)
 		if a.cost != "" {
