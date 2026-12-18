@@ -1,2 +1,4 @@
 /alertdiet
 /history.json
+web/*.wasm
+web/wasm_exec.js

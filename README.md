@@ -5,6 +5,8 @@
 [![test](https://github.com/adityamourya-hub/alertdiet/actions/workflows/test.yml/badge.svg)](https://github.com/adityamourya-hub/alertdiet/actions/workflows/test.yml)
 [![MIT licence](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 
+**[Try it in your browser →](https://adityamourya-hub.github.io/alertdiet/)** Nothing to install, and your files never leave your machine.
+
 ![Terminal output of the alertdiet demo, listing three noisy alert rules with the problem, fix and cost of each](docs/demo.svg)
 
 Most noisy alerts come from a handful of rules. Everyone on call knows which ones they are, but nobody has the numbers, so they never get fixed.

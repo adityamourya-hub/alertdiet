@@ -22,6 +22,17 @@ make demo
 | `internal/analyze` | Groups incidents, finds noisy rules and picks fixes |
 | `internal/render` | Text and Markdown output |
 | `internal/sim` | Fake alert history for the demo and tests |
+| `web` | The browser version, published to GitHub Pages |
+
+## Running the browser version
+
+```bash
+GOOS=js GOARCH=wasm go build -o web/alertdiet.wasm ./web/wasm
+cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" web/
+cd web && python3 -m http.server 8000
+```
+
+Then open http://localhost:8000.
 
 ## Adding a new kind of fix
 
