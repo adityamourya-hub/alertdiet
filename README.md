@@ -1,124 +1,85 @@
 # alertdiet
 
-**Find the Prometheus alerts that wake people up for nothing, and get the exact change to fix each one.**
+Reads the firing history that Prometheus keeps in the `ALERTS` series, finds rules whose alerts mostly resolve, flap or duplicate another alert, and prints one configuration change per rule with an estimate of the firings it would have removed. It is a single Go binary with no third-party dependencies. It only reads data and does not modify rules.
 
-[![test](https://github.com/adityamourya-hub/alertdiet/actions/workflows/test.yml/badge.svg)](https://github.com/adityamourya-hub/alertdiet/actions/workflows/test.yml)
-[![MIT licence](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
+Status: early. It has been tested on generated alert history, not on production data.
 
-**[Try it in your browser →](https://adityamourya-hub.github.io/alertdiet/)** Nothing to install, and your files never leave your machine.
+![Demo output](docs/demo.svg)
 
-![Terminal output of the alertdiet demo, listing three noisy alert rules with the problem, fix and cost of each](docs/demo.svg)
+## Usage
 
-Most noisy alerts come from a handful of rules. Everyone on call knows which ones they are, but nobody has the numbers, so they never get fixed.
+Go 1.22 or newer.
 
-alertdiet reads the alert history Prometheus already has and gives you those numbers, along with a fix for each rule and what that fix will cost you.
+    go install github.com/adityamourya-hub/alertdiet@latest
+    alertdiet demo                                  # generated history
+    alertdiet report -url http://localhost:9090
 
-## Quick start
+Offline, from two saved API responses:
 
-You need [Go](https://go.dev/dl/) 1.22 or newer. On a Mac, use the latest version.
+    curl -G http://localhost:9090/api/v1/query_range \
+      --data-urlencode 'query=ALERTS{alertstate="firing"}' \
+      -d start=2026-12-10T00:00:00Z -d end=2026-12-16T00:00:00Z -d step=60 > history.json
+    curl http://localhost:9090/api/v1/rules > rules.json
+    alertdiet report -file history.json -rules rules.json
 
-```bash
-go install github.com/adityamourya-hub/alertdiet@latest
+Behind authentication, with Thanos or Mimir:
 
-alertdiet demo                                # try it on sample data
-alertdiet report -url http://localhost:9090   # run it on your Prometheus
-```
+    export PROMETHEUS_TOKEN=...
+    alertdiet report -url https://mimir.example.com/prometheus -header "X-Scope-OrgID: team"
 
-It only reads data and never edits your rules.
+A build that runs entirely in the browser is published at <https://adityamourya-hub.github.io/alertdiet/>.
 
-## Fixes it suggests
+## Analysis
 
-| Your alert... | Suggested fix |
-|---|---|
-| clears by itself within 10 minutes | a longer `for:` |
-| keeps clearing and coming back | `keep_firing_for:` |
-| only fires because something bigger broke | an Alertmanager inhibit rule, ready to paste |
-| has been on for days | fix the cause or delete the rule |
+Samples are joined into firings per series. For each rule with at least 10 firings, the tool considers three changes and keeps the one that removes the most:
 
-Every report also tries its fixes on the newest 30% of your history, so you can see whether they hold up. Check with the team that owns a rule before you change it. By default alertdiet can't see who acted on an alert, so give it a responses file (below) if you have one. A firing someone acknowledged or snoozed is then never removed, and a fix that would delay one is refused.
+| Change | Evidence required | Value |
+|---|---|---|
+| Lengthen `for` | At least 50% of firings clear within 10 minutes | 90th percentile of those durations |
+| Set `keep_firing_for` | At least 50% return within 15 minutes of clearing | 90th percentile of those gaps |
+| Alertmanager inhibit rule | A less frequent alert with the same scope label covers at least 80% of firings, and at least three times what its active time would explain by chance | The covering alert and label |
 
-## Common setups
+A rule whose firings mostly last a day or longer is reported as stale, with no automatic change. Two rules are never set to inhibit each other.
 
-**Thanos, Mimir or a server behind a login**
+As a check, changes are also derived from the first 70% of the period and applied to the rest. The report shows predicted and actual removal.
 
-```bash
-export PROMETHEUS_TOKEN=...
-alertdiet report -url https://mimir.example.com/prometheus -header "X-Scope-OrgID: my-team"
-```
+If a responses file is supplied, any firing that a person acknowledged or snoozed is kept, and a change that would delay or hide one is refused:
 
-**One team's alerts, as Markdown for an issue or wiki**
+    alertdiet report -file history.json -rules rules.json -acks responses.csv
 
-```bash
-alertdiet report -url http://localhost:9090 -match 'team="payments"' -format markdown > report.md
-```
-
-**A weekly check in CI** that fails when more than 40% of alerts are removable
-
-```bash
-alertdiet report -url "$PROMETHEUS_URL" -fail-above 40
-```
-
-**No direct access to Prometheus:** ask someone to save these two API responses.
-
-```bash
-curl -G http://localhost:9090/api/v1/query_range \
-  --data-urlencode 'query=ALERTS{alertstate="firing"}' \
-  -d start=2026-12-10T00:00:00Z -d end=2026-12-16T00:00:00Z -d step=60 > history.json
-curl http://localhost:9090/api/v1/rules > rules.json
-
-alertdiet report -file history.json -rules rules.json
-```
-
-**Include who responded:** export acknowledgements and snoozes from your paging tool to a CSV with an `alert` column and a `time` column (RFC 3339 or Unix seconds). Extra columns such as `node` narrow the match, and an empty cell matches any value.
-
-```csv
-alert,time,node
-HighCPU,2026-12-14T09:12:00Z,web-3
-HighCPU,2026-12-15T16:40:00Z,
-```
-
-```bash
-alertdiet report -file history.json -rules rules.json -acks responses.csv
-```
-
-**Docker**
-
-```bash
-docker build -t alertdiet https://github.com/adityamourya-hub/alertdiet.git
-docker run --rm alertdiet demo
-```
+The file is CSV with `alert` and `time` columns. Other columns are matched against labels.
 
 ## Options
 
-| Option | What it does |
-|---|---|
-| `-days 14` | How much history to read (default 30) |
-| `-format markdown` | `text`, `markdown` or `json` |
-| `-match 'team="web"'` | Only alerts with these labels |
-| `-ignore Watchdog,Info` | Leave these alerts out |
-| `-scope node,service` | Labels that show two alerts are about the same thing |
-| `-short 5m` | How quickly an alert must clear to count as a blip (default 10m) |
-| `-flap 30m` | How soon an alert must return to count as flapping (default 15m) |
-| `-min-firings 20` | Skip rules with fewer firings (default 10) |
-| `-step 30s` | How often to sample (default 1m) |
-| `-top 20` | How many rules to show |
-| `-fail-above 40` | Exit with code 2 above this percent of removable alerts |
-| `-acks responses.csv` | Acknowledgements and snoozes; those firings are never removed (see Include who responded) |
+| Option | Default | |
+|---|---|---|
+| `-days` | 30 | History to read |
+| `-step` | 1m | Sampling step |
+| `-format` | text | `text`, `markdown` or `json` |
+| `-match` | | Extra label matchers for the query |
+| `-ignore` | | Rules to leave out |
+| `-scope` | node,instance,pod,service | Labels that identify the same object |
+| `-short`, `-flap` | 10m, 15m | Thresholds in the table above |
+| `-min-firings` | 10 | Minimum evidence per rule |
+| `-fail-above` | 0 (off) | Exit with status 2 above this percentage of removable firings |
 
-Run `alertdiet report -h` for the full list. Exit codes are 0 for success, 1 for an error and 2 when `-fail-above` is exceeded.
+`alertdiet report -h` lists the rest. Exit status is 0 on success and 1 on error.
 
-## Contributing
+## Limitations
 
-This is an early version, tested on simulated alerts so far. If you run it on real ones, [open an issue](https://github.com/adityamourya-hub/alertdiet/issues/new/choose) and say what it got right or wrong.
+- Removal counts are firings, not notifications. Alertmanager grouping, routing and silences are not modelled.
+- Firings shorter than the sampling step are missed, and all durations are rounded to it.
+- Without a responses file, the tool cannot tell whether a short alert mattered. A longer `for` also delays every true alert by the same amount. Rules with severity `critical` or `page` are marked and should be reviewed by their owners.
+- Inhibition is inferred from co-occurrence, which does not establish cause.
+- If an alert name is defined in more than one place, the current value and file are not reported.
 
-Want to work on the code? [CONTRIBUTING.md](CONTRIBUTING.md) covers the setup, where things are, and how to add a new kind of fix. The project has no outside libraries.
+## Development
 
-## Developer
+    make test       # gofmt, go vet, go test
+    make build
 
-Built by **Aditya Mourya**: [GitHub](https://github.com/adityamourya-hub) · [X](https://x.com/AdityaMouryax)
+History parsing is in `internal/history`, the rules above in `internal/analyze` and output in `internal/render`. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
-If alertdiet saves you a 3 a.m. page, give it a star.
+## License
 
-## Licence
-
-[MIT](LICENSE)
+MIT. See [LICENSE](LICENSE).
